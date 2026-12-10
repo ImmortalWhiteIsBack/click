@@ -208,10 +208,9 @@ complete --no-files --command %(prog_name)s --arguments \
 # Compatible with Windows PowerShell 5.1+ and PowerShell (pwsh) 7+.
 # Uses Register-ArgumentCompleter -Native, which receives the command AST
 # as parsed by PowerShell. The command text is forwarded verbatim through
-# COMP_WORDS so the Python side can reuse the same shlex-based splitting
-# used by the bash/zsh completers.
+# COMP_WORDS and split using PowerShell's quoting rules.
 _SOURCE_POWERSHELL = """\
-Register-ArgumentCompleter -Native -CommandName %(prog_name)s -ScriptBlock {
+Register-ArgumentCompleter -Native -CommandName '%(prog_name)s' -ScriptBlock {
     param($wordToComplete, $commandAst, $cursorPosition)
 
     $prev_complete = $env:%(complete_var)s
@@ -227,7 +226,7 @@ Register-ArgumentCompleter -Native -CommandName %(prog_name)s -ScriptBlock {
     }
 
     try {
-        $response = & %(prog_name)s 2>$null
+        $response = & '%(prog_name)s' 2>$null
     } finally {
         $env:%(complete_var)s = $prev_complete
         $env:COMP_WORDS = $prev_words
@@ -522,8 +521,13 @@ class PowerShellComplete(ShellComplete):
     name: t.ClassVar[str] = "powershell"
     source_template: t.ClassVar[str] = _SOURCE_POWERSHELL
 
+    def source_vars(self) -> _SourceVarsDict:
+        vars = super().source_vars()
+        vars["prog_name"] = self.prog_name.replace("'", "''")
+        return vars
+
     def get_completion_args(self) -> tuple[list[str], str]:
-        cwords = split_arg_string(os.environ["COMP_WORDS"])
+        cwords = _split_powershell_arg_string(os.environ["COMP_WORDS"])
         cword = int(os.environ["COMP_CWORD"])
         args = cwords[1:cword]
 
@@ -632,6 +636,62 @@ def split_arg_string(string: str) -> list[str]:
         out.append(lex.token)
 
     return out
+
+
+def _split_powershell_arg_string(string: str) -> list[str]:
+    """Split a command string using PowerShell's quoting rules.
+
+    Backslashes are literal, backticks escape outside single-quoted strings,
+    and doubled single quotes represent a literal quote.
+    """
+    args: list[str] = []
+    token: list[str] = []
+    quote: str | None = None
+    token_started = False
+    i = 0
+
+    while i < len(string):
+        char = string[i]
+
+        if quote == "'":
+            if char == "'":
+                if i + 1 < len(string) and string[i + 1] == "'":
+                    token.append("'")
+                    i += 1
+                else:
+                    quote = None
+            else:
+                token.append(char)
+        elif quote == '"':
+            if char == "`" and i + 1 < len(string):
+                i += 1
+                token.append(string[i])
+            elif char == '"':
+                quote = None
+            else:
+                token.append(char)
+        elif char.isspace():
+            if token_started:
+                args.append("".join(token))
+                token = []
+                token_started = False
+        elif char == "`" and i + 1 < len(string):
+            i += 1
+            token.append(string[i])
+            token_started = True
+        elif char in "'\"":
+            quote = char
+            token_started = True
+        else:
+            token.append(char)
+            token_started = True
+
+        i += 1
+
+    if token_started:
+        args.append("".join(token))
+
+    return args
 
 
 def _is_incomplete_argument(ctx: Context, param: Parameter) -> bool:

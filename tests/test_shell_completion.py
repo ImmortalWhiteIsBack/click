@@ -10,6 +10,7 @@ from click.core import Argument
 from click.core import Command
 from click.core import Group
 from click.core import Option
+from click.shell_completion import _split_powershell_arg_string
 from click.shell_completion import add_completion_class
 from click.shell_completion import CompletionItem
 from click.shell_completion import FishComplete
@@ -639,3 +640,35 @@ def test_powershell_format_completion_escapes_help():
     # produced by ZshComplete.
     item = CompletionItem("--at")
     assert pc.format_completion(item) == "plain\n--at\n_"
+
+
+@pytest.mark.parametrize(
+    ("value", "expect"),
+    [
+        (r"mycli sub C:\Users\ann\doc", ["mycli", "sub", r"C:\Users\ann\doc"]),
+        (r"mycli sub C:\Temp\\", ["mycli", "sub", r"C:\Temp\\"]),
+        (r"mycli 'a path'", ["mycli", "a path"]),
+        (r"mycli 'it''s a path'", ["mycli", "it's a path"]),
+        (r'mycli "a`"path"', ["mycli", 'a"path']),
+        (r"mycli 'unfinished path", ["mycli", "unfinished path"]),
+    ],
+)
+def test_split_powershell_arg_string(value, expect):
+    assert _split_powershell_arg_string(value) == expect
+
+
+def test_powershell_get_completion_args_preserves_windows_paths(monkeypatch):
+    monkeypatch.setenv("COMP_WORDS", r"mycli sub C:\Users\ann\doc")
+    monkeypatch.setenv("COMP_CWORD", "2")
+    pc = PowerShellComplete(Command("mycli"), {}, "mycli", "_X")
+
+    assert pc.get_completion_args() == (["sub"], r"C:\Users\ann\doc")
+
+
+def test_powershell_source_quotes_program_name():
+    pc = PowerShellComplete(Command("cli"), {}, "my cli's", "_X")
+
+    source = pc.source()
+
+    assert "-CommandName 'my cli''s'" in source
+    assert "& 'my cli''s'" in source
