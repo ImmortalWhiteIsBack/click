@@ -1078,6 +1078,17 @@ def test_show_envvar_auto_prefix(runner):
     assert "TEST_ARG1" in result.output
 
 
+@pytest.mark.parametrize("args", [[], ["--arg1", "not-an-int"]])
+def test_show_envvar_auto_prefix_in_error(runner, args):
+    @click.command()
+    @click.option("--arg1", type=int, required=True, show_envvar=True)
+    def cmd(arg1):
+        pass
+
+    result = runner.invoke(cmd, args, auto_envvar_prefix="TEST")
+    assert "env var: 'TEST_ARG1'" in result.output
+
+
 def test_show_envvar_auto_prefix_dash_in_command(runner):
     @click.group()
     def cli():
