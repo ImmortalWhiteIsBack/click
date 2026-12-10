@@ -1078,6 +1078,17 @@ def test_show_envvar_auto_prefix(runner):
     assert "TEST_ARG1" in result.output
 
 
+@pytest.mark.parametrize("args", [[], ["--port", "not-an-int"]])
+def test_show_envvar_auto_prefix_error_hint(runner, args):
+    @click.command(context_settings={"auto_envvar_prefix": "MYAPP"})
+    @click.option("--port", type=int, required=True, show_envvar=True)
+    def cmd(port):
+        pass
+
+    result = runner.invoke(cmd, args)
+    assert "env var: 'MYAPP_PORT'" in result.output
+
+
 def test_show_envvar_auto_prefix_dash_in_command(runner):
     @click.group()
     def cli():
